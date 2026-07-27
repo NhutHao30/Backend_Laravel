@@ -8,10 +8,16 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Mail;
+use App\Mail\OrderConfirmationMail;
+use App\Models\HdBan;
+use App\Models\ChiTietHdBan;
 
 class SendOrderEmailJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable;
+    use InteractsWithQueue;
+    use Queueable;
+    use SerializesModels;
 
     protected $email;
     protected $mahd;
@@ -34,22 +40,34 @@ class SendOrderEmailJob implements ShouldQueue
      */
     public function handle()
     {
-        if (empty($this->email)) return;
+        if (empty($this->email)) {
+            return;
+        }
 
-        $subject = "Xác nhận đặt hàng thành công - Dola Bakery";
-        $htmlContent = "
-            <h2>Chào {$this->hoten},</h2>
-            <p>Cảm ơn bạn đã đặt hàng tại <b>Dola Bakery</b>.</p>
-            <p>Mã đơn hàng của bạn là: <b>{$this->mahd}</b></p>
-            <p>Tổng tiền thanh toán: <b>" . number_format($this->tongTien, 0, ',', '.') . " VNĐ</b></p>
-            <p>Đơn hàng của bạn đang được xử lý. Bạn có thể đăng nhập vào website để xem chi tiết trạng thái giao hàng.</p>
-            <br>
-            <p>Trân trọng,<br>Đội ngũ Dola Bakery</p>
-        ";
+        // Lấy chi tiết đơn hàng để truyền vào view
+        $hd = HdBan::find($this->mahd);
+        $chitiet = ChiTietHdBan::with('sanpham')->where('MAHD', $this->mahd)->get();
 
-        Mail::html($htmlContent, function ($message) use ($subject) {
-            $message->to($this->email)
-                    ->subject($subject);
-        });
+        $items = [];
+        foreach ($chitiet as $ct) {
+            $items[] = [
+                'name' => $ct->sanpham ? $ct->sanpham->TENSP : 'Sản phẩm',
+                'quantity' => $ct->SOLUONG,
+                'price' => $ct->DONGIA
+            ];
+        }
+
+        $orderData = [
+            'mahd' => $this->mahd,
+            'customer_name' => $this->hoten,
+            'date' => $hd ? \Carbon\Carbon::parse($hd->created_at ?? $hd->NGAYLAP)->format('d/m/Y H:i:s') : now()->format('d/m/Y H:i:s'),
+            'payment_method' => $hd ? $hd->PHUONGTHUCTHANHTOAN : 'N/A',
+            'address' => $hd ? preg_replace('/\[GHN_WARD:.*?\]/', '', $hd->GHICHU) : 'N/A',
+            'items' => $items,
+            'total' => $this->tongTien,
+            'discount' => $hd ? $hd->SOTIEN_GIAM_VOUCHER : 0
+        ];
+
+        Mail::to($this->email)->send(new OrderConfirmationMail($orderData));
     }
 }

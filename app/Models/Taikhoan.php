@@ -23,6 +23,8 @@ class TaiKhoan extends Authenticatable implements JWTSubject
         'OTP_CODE',
         'OTP_EXPIRES_AT',
         'DEVICE_TOKEN',
+        'GOOGLE_ID',
+        'AVATAR',
     ];
 
     protected $hidden = [

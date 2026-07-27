@@ -58,7 +58,7 @@ class AdminController extends Controller
         try {
             $userLogin = \Illuminate\Support\Facades\Auth::guard('api')->user();
             $marole = $request->MAROLE ?? 2;
-            
+
             // Quản lý chi nhánh chỉ được tạo Nhân viên (Role 2)
             if ($userLogin && $userLogin->MAROLE == 1) {
                 $marole = 2;
@@ -81,7 +81,7 @@ class AdminController extends Controller
             // Xử lý upload ảnh CCCD lên MinIO
             $cccdTruocPath = null;
             $cccdSauPath = null;
-            
+
             if ($request->hasFile('CCCD_TRUOC')) {
                 $file = $request->file('CCCD_TRUOC');
                 $filename = 'cccd_truoc_' . $request->USERNAME . '_' . time() . '.' . $file->getClientOriginalExtension();
@@ -153,7 +153,7 @@ class AdminController extends Controller
         $csvData = file_get_contents($file);
         $rows = array_map("str_getcsv", explode("\n", $csvData));
         $header = array_shift($rows);
-        
+
         // Loại bỏ ký tự BOM nếu có
         $header[0] = trim($header[0], "\xEF\xBB\xBF");
 
@@ -161,7 +161,9 @@ class AdminController extends Controller
         $errorCount = 0;
 
         foreach ($rows as $row) {
-            if (empty(array_filter($row))) continue; // Bỏ qua dòng trống
+            if (empty(array_filter($row))) {
+                continue;
+            } // Bỏ qua dòng trống
 
             // Dữ liệu CSV mong đợi: Username, HoTen, ChucVu, Luong, SDT
             $username = $row[0] ?? null;
@@ -223,11 +225,11 @@ class AdminController extends Controller
 
         $userLogin = \Illuminate\Support\Facades\Auth::guard('api')->user();
         $macuahangToUpdate = $request->MACUAHANG ?? $nhanVien->MACUAHANG;
-        
+
         // Nếu là Quản lý (Role 1), không cho phép đổi chi nhánh của nhân viên
         if ($userLogin && $userLogin->MAROLE == 1) {
             $macuahangToUpdate = $nhanVien->MACUAHANG;
-            
+
             // Đồng thời chặn không cho Quản lý sửa nhân viên của chi nhánh khác
             $nhanVienLogin = \App\Models\NhanVien::where('USERNAME', $userLogin->USERNAME)->first();
             if ($nhanVienLogin && $nhanVien->MACUAHANG != $nhanVienLogin->MACUAHANG) {
@@ -265,8 +267,12 @@ class AdminController extends Controller
 
         if ($request->has('EMAIL') || $maroleToUpdate !== null) {
             $tkUpdate = [];
-            if ($request->has('EMAIL')) $tkUpdate['EMAIL'] = $request->EMAIL;
-            if ($maroleToUpdate !== null) $tkUpdate['MAROLE'] = $maroleToUpdate;
+            if ($request->has('EMAIL')) {
+                $tkUpdate['EMAIL'] = $request->EMAIL;
+            }
+            if ($maroleToUpdate !== null) {
+                $tkUpdate['MAROLE'] = $maroleToUpdate;
+            }
             \App\Models\TaiKhoan::where('USERNAME', $username)->update($tkUpdate);
         }
 
@@ -287,6 +293,11 @@ class AdminController extends Controller
         $nhanVien = \App\Models\NhanVien::where('USERNAME', $username)->first();
         if ($nhanVien) {
             $userLogin = \Illuminate\Support\Facades\Auth::guard('api')->user();
+
+            if ($userLogin && $userLogin->USERNAME === $username) {
+                return response()->json(['message' => 'Bạn không thể tự vô hiệu hóa tài khoản của chính mình'], 403);
+            }
+
             if ($userLogin && $userLogin->MAROLE == 1) {
                 $nhanVienLogin = \App\Models\NhanVien::where('USERNAME', $userLogin->USERNAME)->first();
                 if ($nhanVienLogin && $nhanVien->MACUAHANG != $nhanVienLogin->MACUAHANG) {
@@ -295,7 +306,7 @@ class AdminController extends Controller
             }
             $nhanVien->update(['TRANGTHAI' => 'Nghỉ việc']);
         }
-        
+
         // Ghi chú: Không cần thay đổi mật khẩu vì logic đăng nhập trong AuthController
         // đã tự động từ chối các tài khoản có TRANGTHAI == 'Nghỉ việc'.
 
@@ -307,7 +318,7 @@ class AdminController extends Controller
     public function promoteCustomer($makh)
     {
         $khachHang = \App\Models\KhachHang::find($makh);
-        
+
         if (!$khachHang) {
             return response()->json(['error' => 'Không tìm thấy khách hàng'], 404);
         }
@@ -338,7 +349,7 @@ class AdminController extends Controller
     public function revenueReport(Request $request)
     {
         $type = $request->query('type', 'month'); // 'day' or 'month'
-        
+
         $query = \App\Models\HdBan::whereIn('TRANGTHAITHANHTOAN', ['Đã hoàn thành', 'Đã duyệt', 'Đang giao']);
 
         $userLogin = \Illuminate\Support\Facades\Auth::guard('api')->user();
@@ -358,7 +369,7 @@ class AdminController extends Controller
                 ->groupBy('date')
                 ->get()
                 ->keyBy('date');
-                
+
             for ($i = 29; $i >= 0; $i--) {
                 $date = now()->subDays($i)->format('Y-m-d');
                 $result[] = [
@@ -374,7 +385,7 @@ class AdminController extends Controller
                 ->groupBy('date')
                 ->get()
                 ->keyBy('date');
-                
+
             for ($i = 11; $i >= 0; $i--) {
                 $date = now()->subMonths($i)->format('Y-m');
                 $result[] = [
@@ -408,7 +419,7 @@ class AdminController extends Controller
             ->orderBy('total_sold', 'desc')
             ->limit(5)
             ->get();
-            
+
         return response()->json($data);
     }
 
@@ -416,44 +427,44 @@ class AdminController extends Controller
     {
         $thang = $request->query('thang', now()->month);
         $nam = $request->query('nam', now()->year);
-        
+
         $query = \App\Models\ChamCong::with('nhanvien.taikhoan')
             ->whereMonth('NGAYCHAMCONG', $thang)
             ->whereYear('NGAYCHAMCONG', $nam);
-            
+
         $userLogin = \Illuminate\Support\Facades\Auth::guard('api')->user();
-        
+
         if ($userLogin) {
             if ($userLogin->MAROLE == 0) {
                 // Quản lý tổng (Role 0) xem chấm công của Quản lý chi nhánh (Role 1), hoặc Nhân viên trung tâm (Role 2, MACUAHANG=1)
-                $query->whereHas('nhanvien.taikhoan', function($q) {
+                $query->whereHas('nhanvien.taikhoan', function ($q) {
                     $q->where('MAROLE', 1)
-                      ->orWhere(function($q2) {
+                      ->orWhere(function ($q2) {
                           $q2->where('MAROLE', 2)
-                             ->whereHas('nhanvien', function($q3) {
+                             ->whereHas('nhanvien', function ($q3) {
                                  $q3->where('MACUAHANG', 1);
                              });
                       });
                 });
-            } else if ($userLogin->MAROLE == 1) {
+            } elseif ($userLogin->MAROLE == 1) {
                 // Quản lý chi nhánh (Role 1) xem chấm công của Nhân viên (Role 2) thuộc chi nhánh HOẶC chính bản thân mình
                 $nhanVienLogin = \App\Models\NhanVien::where('USERNAME', $userLogin->USERNAME)->first();
                 $macuahang = $nhanVienLogin ? $nhanVienLogin->MACUAHANG : 1;
                 $username = $userLogin->USERNAME;
-                
-                $query->whereHas('nhanvien', function($q) use ($macuahang, $username) {
-                    $q->where(function($q3) use ($macuahang, $username) {
+
+                $query->whereHas('nhanvien', function ($q) use ($macuahang, $username) {
+                    $q->where(function ($q3) use ($macuahang, $username) {
                         $q3->where('MACUAHANG', $macuahang)
-                           ->whereHas('taikhoan', function($q2) {
+                           ->whereHas('taikhoan', function ($q2) {
                                $q2->where('MAROLE', 2);
                            });
                     })->orWhere('USERNAME', $username);
                 });
             }
         }
-            
+
         $data = $query->get();
-            
+
         return response()->json($data);
     }
 
@@ -470,7 +481,7 @@ class AdminController extends Controller
 
         $targetUsername = $request->USERNAME;
         $userLogin = \Illuminate\Support\Facades\Auth::guard('api')->user();
-        
+
         if ($userLogin) {
             $targetTaiKhoan = \App\Models\TaiKhoan::with('nhanvien')->where('USERNAME', $targetUsername)->first();
             if (!$targetTaiKhoan) {
@@ -481,18 +492,18 @@ class AdminController extends Controller
                 // Quản lý tổng (Role 0) được chấm công cho Quản lý chi nhánh (Role 1), hoặc Nhân viên trung tâm (Role 2, MACUAHANG=1)
                 $isBranchManager = ($targetTaiKhoan->MAROLE == 1);
                 $isCentralStaff = ($targetTaiKhoan->MAROLE == 2 && $targetTaiKhoan->nhanvien && $targetTaiKhoan->nhanvien->MACUAHANG == 1);
-                
+
                 if (!$isBranchManager && !$isCentralStaff) {
                     return response()->json(['error' => 'Quản lý tổng chỉ chấm công cho Quản lý chi nhánh và Nhân viên trung tâm. Hãy để Quản lý chi nhánh tự chấm công cho nhân viên của họ.'], 403);
                 }
-            } else if ($userLogin->MAROLE == 1) {
+            } elseif ($userLogin->MAROLE == 1) {
                 $nhanVienLogin = \App\Models\NhanVien::where('USERNAME', $userLogin->USERNAME)->first();
                 $macuahang = $nhanVienLogin ? $nhanVienLogin->MACUAHANG : 1;
-                
+
                 // Được phép chấm công nếu là Nhân viên (Role 2) cùng chi nhánh, HOẶC là chính bản thân mình
                 $isSelf = ($targetUsername === $userLogin->USERNAME);
                 $isOwnStaff = ($targetTaiKhoan->MAROLE == 2 && $targetTaiKhoan->nhanvien && $targetTaiKhoan->nhanvien->MACUAHANG == $macuahang);
-                
+
                 if (!$isSelf && !$isOwnStaff) {
                     return response()->json(['error' => 'Bạn chỉ có quyền chấm công cho bản thân hoặc nhân viên thuộc chi nhánh của mình'], 403);
                 }

@@ -5,30 +5,34 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\KhachHang;
-use App\Models\TaiKhoan;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 
 class CustomerController extends Controller
 {
     public function index()
     {
-        $customers = KhachHang::withCount('hdbans as totalOrders')
+        $customers = KhachHang::withTrashed()
+            ->withCount('hdbans as totalOrders')
             ->select('*')
-            ->selectSub(function($query) {
+            ->selectSub(function ($query) {
                 $query->from('hdban')
                       ->whereColumn('hdban.MAKH', 'khachhang.MAKH')
                       ->whereIn('TRANGTHAITHANHTOAN', ['Đã hoàn thành', 'Đã duyệt', 'Đang giao'])
                       ->selectRaw('COALESCE(SUM(TONGTIEN), 0)');
             }, 'totalSpent')
             ->get();
-            
-        return response()->json($customers->map(function($c) {
+
+        return response()->json($customers->map(function ($c) {
             $rank = 'Đồng';
-            if ($c->DIEMTICHLUY >= 1000) $rank = 'Thách đấu';
-            elseif ($c->DIEMTICHLUY >= 500) $rank = 'Kim cương';
-            elseif ($c->DIEMTICHLUY >= 200) $rank = 'Vàng';
-            elseif ($c->DIEMTICHLUY >= 50) $rank = 'Bạc';
+            if ($c->DIEMTICHLUY >= 1000) {
+                $rank = 'Thách đấu';
+            } elseif ($c->DIEMTICHLUY >= 500) {
+                $rank = 'Kim cương';
+            } elseif ($c->DIEMTICHLUY >= 200) {
+                $rank = 'Vàng';
+            } elseif ($c->DIEMTICHLUY >= 50) {
+                $rank = 'Bạc';
+            }
 
             return [
                 'maKH' => $c->MAKH,
@@ -42,7 +46,8 @@ class CustomerController extends Controller
                 'membershipRank' => $rank,
                 'totalOrders' => $c->totalOrders,
                 'totalSpent' => $c->totalSpent,
-                'macuahang' => $c->MACUAHANG
+                'macuahang' => $c->MACUAHANG,
+                'deleted_at' => $c->deleted_at
             ];
         }));
     }
@@ -83,7 +88,9 @@ class CustomerController extends Controller
     public function update(Request $request, $id)
     {
         $kh = KhachHang::find($id);
-        if (!$kh) return response()->json(['error' => 'Not found'], 404);
+        if (!$kh) {
+            return response()->json(['error' => 'Not found'], 404);
+        }
 
         $kh->update([
             'HOTEN' => $request->hoTen ?? $kh->HOTEN,
@@ -100,7 +107,19 @@ class CustomerController extends Controller
     public function destroy($id)
     {
         $kh = KhachHang::find($id);
-        if ($kh) $kh->delete();
-        return response()->json(['message' => 'Deleted']);
+        if ($kh) {
+            $kh->delete();
+        }
+        return response()->json(['message' => 'Đã vô hiệu hóa khách hàng']);
+    }
+
+    public function restore($id)
+    {
+        $kh = KhachHang::withTrashed()->find($id);
+        if ($kh) {
+            $kh->restore();
+            return response()->json(['message' => 'Đã khôi phục tài khoản khách hàng']);
+        }
+        return response()->json(['error' => 'Không tìm thấy khách hàng'], 404);
     }
 }

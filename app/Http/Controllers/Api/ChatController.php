@@ -10,6 +10,7 @@ use App\Models\KhachHang;
 use App\Models\NhanVien;
 use App\Events\MessageSent;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class ChatController extends Controller
 {
@@ -30,7 +31,7 @@ class ChatController extends Controller
                 return response()->json(['error' => 'Không tìm thấy hồ sơ khách hàng'], 404);
             }
 
-            $conversations = CuocTroChuyen::with(['tinnhans' => function($q) {
+            $conversations = CuocTroChuyen::with(['tinnhans' => function ($q) {
                 $q->orderBy('created_at', 'desc')->take(1);
             }])
             ->where('MAKH', $khachHang->MAKH)
@@ -39,10 +40,10 @@ class ChatController extends Controller
 
             return response()->json($conversations);
 
-        } else if (in_array($userLogin->MAROLE, [0, 1, 2, 4])) {
+        } elseif (in_array($userLogin->MAROLE, [0, 1, 2, 4])) {
             // Nhân viên / Admin / CSKH -> Lấy đoạn chat
             // Tạm thời lấy tất cả, thực tế có thể lọc theo MACUAHANG
-            $conversations = CuocTroChuyen::with(['tinnhans' => function($q) {
+            $conversations = CuocTroChuyen::with(['tinnhans' => function ($q) {
                 $q->orderBy('created_at', 'desc')->take(1);
             }])
             ->orderBy('updated_at', 'desc')
@@ -140,10 +141,14 @@ class ChatController extends Controller
     public function recallMessage($conversationId, $messageId)
     {
         $userLogin = Auth::guard('api')->user();
-        if (!$userLogin) return response()->json(['error' => 'Chưa đăng nhập'], 401);
+        if (!$userLogin) {
+            return response()->json(['error' => 'Chưa đăng nhập'], 401);
+        }
 
         $message = TinNhan::where('MACUOCTROCHUYEN', $conversationId)->where('MATINNHAN', $messageId)->first();
-        if (!$message) return response()->json(['error' => 'Tin nhắn không tồn tại'], 404);
+        if (!$message) {
+            return response()->json(['error' => 'Tin nhắn không tồn tại'], 404);
+        }
 
         if ($message->NGUOIGUI_ID !== $userLogin->USERNAME) {
             return response()->json(['error' => 'Bạn không thể thu hồi tin nhắn của người khác'], 403);
@@ -155,5 +160,86 @@ class ChatController extends Controller
         broadcast(new MessageSent($message, $conversationId))->toOthers();
 
         return response()->json($message);
+    }
+
+    /**
+     * Lấy danh sách tin nhắn nội bộ
+     */
+    public function getInternalMessages($channel)
+    {
+        $userLogin = Auth::guard('api')->user();
+        if (!$userLogin) {
+            return response()->json(['error' => 'Chưa đăng nhập'], 401);
+        }
+
+        $nhanVien = NhanVien::where('USERNAME', $userLogin->USERNAME)->first();
+        if (!$nhanVien && $userLogin->MAROLE != 0) {
+            return response()->json(['error' => 'Lỗi xác thực nhân viên'], 403);
+        }
+
+        // Security check
+        if ($channel === 'managers' && !in_array($userLogin->MAROLE, [0, 1])) {
+            return response()->json(['error' => 'Không có quyền truy cập'], 403);
+        }
+
+        if (str_starts_with($channel, 'branch_')) {
+            $branchId = str_replace('branch_', '', $channel);
+            if ($nhanVien && $nhanVien->MACUAHANG != $branchId && $userLogin->MAROLE != 0) {
+                return response()->json(['error' => 'Không có quyền truy cập kênh này'], 403);
+            }
+        }
+
+        $messages = DB::table('internal_messages')
+            ->leftJoin('nhanvien', 'internal_messages.sender_username', '=', 'nhanvien.USERNAME')
+            ->where('internal_messages.channel_name', $channel)
+            ->select('internal_messages.*', 'nhanvien.HOTEN')
+            ->orderBy('internal_messages.created_at', 'asc')
+            ->get();
+
+        return response()->json($messages);
+    }
+
+    /**
+     * Gửi tin nhắn nội bộ
+     */
+    public function sendInternalMessage(Request $request, $channel)
+    {
+        $request->validate(['NOIDUNG' => 'required|string']);
+        $userLogin = Auth::guard('api')->user();
+        if (!$userLogin) {
+            return response()->json(['error' => 'Chưa đăng nhập'], 401);
+        }
+
+        $nhanVien = NhanVien::where('USERNAME', $userLogin->USERNAME)->first();
+        if (!$nhanVien && $userLogin->MAROLE != 0) {
+            return response()->json(['error' => 'Lỗi xác thực nhân viên'], 403);
+        }
+
+        // Security check
+        if ($channel === 'managers' && !in_array($userLogin->MAROLE, [0, 1])) {
+            return response()->json(['error' => 'Không có quyền truy cập'], 403);
+        }
+
+        if (str_starts_with($channel, 'branch_')) {
+            $branchId = str_replace('branch_', '', $channel);
+            if ($nhanVien && $nhanVien->MACUAHANG != $branchId && $userLogin->MAROLE != 0) {
+                return response()->json(['error' => 'Không có quyền truy cập kênh này'], 403);
+            }
+        }
+
+        $id = DB::table('internal_messages')->insertGetId([
+            'channel_name' => $channel,
+            'sender_username' => $userLogin->USERNAME,
+            'message' => $request->NOIDUNG,
+            'created_at' => now(),
+            'updated_at' => now()
+        ]);
+
+        $msg = DB::table('internal_messages')->where('id', $id)->first();
+        $msg->HOTEN = $nhanVien ? $nhanVien->HOTEN : 'Admin Tổng';
+
+        broadcast(new \App\Events\InternalMessageSent($msg, $channel))->toOthers();
+
+        return response()->json($msg);
     }
 }

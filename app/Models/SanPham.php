@@ -25,6 +25,8 @@ class SanPham extends Model
         'GHICHU',
         'HINHANH',
         'MALOAI',
+        'IS_NEW',
+        'PHAN_TRAM_GIAM',
     ];
 
     public function loaisanpham()

@@ -1,4 +1,5 @@
 <?php
+
 require __DIR__.'/vendor/autoload.php';
 $app = require_once __DIR__.'/bootstrap/app.php';
 $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
@@ -8,7 +9,7 @@ $provId = 267; // Assuming 267 is An Giang based on standard province list, wait
 
 $res = \Illuminate\Support\Facades\Http::withoutVerifying()->withHeaders(['Token' => env('GHN_API_TOKEN')])->get('https://online-gateway.ghn.vn/shiip/public-api/master-data/province')->json();
 $ag = null;
-foreach($res['data'] as $p) {
+foreach ($res['data'] as $p) {
     if (strpos($p['ProvinceName'], 'An Giang') !== false) {
         $ag = $p['ProvinceID'];
         break;
@@ -16,7 +17,7 @@ foreach($res['data'] as $p) {
 }
 $dist = \Illuminate\Support\Facades\Http::withoutVerifying()->withHeaders(['Token' => env('GHN_API_TOKEN')])->get('https://online-gateway.ghn.vn/shiip/public-api/master-data/district', ['province_id' => $ag])->json();
 $ts = null;
-foreach($dist['data'] as $d) {
+foreach ($dist['data'] as $d) {
     if (strpos($d['DistrictName'], 'Thoại Sơn') !== false) {
         $ts = $d['DistrictID'];
         break;
@@ -24,7 +25,7 @@ foreach($dist['data'] as $d) {
 }
 $ward = \Illuminate\Support\Facades\Http::withoutVerifying()->withHeaders(['Token' => env('GHN_API_TOKEN')])->get('https://online-gateway.ghn.vn/shiip/public-api/master-data/ward', ['district_id' => $ts])->json();
 $ns = null;
-foreach($ward['data'] as $w) {
+foreach ($ward['data'] as $w) {
     if (strpos($w['WardName'], 'Núi Sập') !== false) {
         $ns = $w['WardCode'];
         break;

@@ -13,7 +13,7 @@ class AddMacuahangToKhachhang extends Migration
             Schema::table('khachhang', function (Blueprint $table) {
                 $table->unsignedBigInteger('MACUAHANG')->nullable()->after('USERNAME');
             });
-            
+
             // Gán những khách cũ cho chi nhánh 1
             DB::table('khachhang')->update(['MACUAHANG' => 1]);
         }

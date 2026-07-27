@@ -3,7 +3,6 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 use App\Models\VaiTro;
 use App\Models\TaiKhoan;
 use App\Models\NhanVien;
@@ -22,9 +21,10 @@ class DatabaseSeeder extends Seeder
 
         // 1. Vai Trò
         VaiTro::insert([
-            ['MAROLE' => 0, 'MOTA' => 'quanly', 'created_at' => $now, 'updated_at' => $now],
+            ['MAROLE' => 0, 'MOTA' => 'admin', 'created_at' => $now, 'updated_at' => $now],
             ['MAROLE' => 1, 'MOTA' => 'nhanvien', 'created_at' => $now, 'updated_at' => $now],
-            ['MAROLE' => 2, 'MOTA' => 'khachhang', 'created_at' => $now, 'updated_at' => $now],
+            ['MAROLE' => 3, 'MOTA' => 'khachhang', 'created_at' => $now, 'updated_at' => $now],
+            ['MAROLE' => 4, 'MOTA' => 'cskh', 'created_at' => $now, 'updated_at' => $now],
         ]);
 
         // 2. Tài khoản Admin mẫu

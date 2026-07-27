@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\Http;
 
 class CancelOrderOnGhnJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable;
+    use InteractsWithQueue;
+    use Queueable;
+    use SerializesModels;
 
     protected $orderCode;
 

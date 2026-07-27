@@ -1,4 +1,5 @@
 <?php
+
 require __DIR__.'/vendor/autoload.php';
 $app = require_once __DIR__.'/bootstrap/app.php';
 $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
@@ -12,7 +13,7 @@ try {
             ['id' => 'SP044955', 'quantity' => 1, 'price' => 15000]
         ]
     ]);
-    
+
     $ctrl = new App\Http\Controllers\Api\OrderController();
     $res = $ctrl->storePOS($req);
     echo "STATUS: " . $res->getStatusCode() . "\n";

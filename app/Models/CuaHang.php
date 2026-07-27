@@ -8,12 +8,13 @@ class CuaHang extends Model
 {
     protected $table = 'cuahang';
     protected $primaryKey = 'MACUAHANG';
-    
+
     protected $fillable = [
         'TENCUAHANG',
         'DIACHI',
         'SDT',
         'TRANGTHAI',
+        'GHN_SHOP_ID',
     ];
 
     public function nhanviens()

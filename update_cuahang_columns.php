@@ -1,4 +1,5 @@
 <?php
+
 require __DIR__.'/vendor/autoload.php';
 $app = require_once __DIR__.'/bootstrap/app.php';
 $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
@@ -12,7 +13,9 @@ try {
         // Find exact column name
         $diachiCol = 'DIACHI';
         foreach ($columns as $c) {
-            if (strtolower($c) == 'diachi') $diachiCol = $c;
+            if (strtolower($c) == 'diachi') {
+                $diachiCol = $c;
+            }
         }
         DB::statement("ALTER TABLE cuahang MODIFY {$diachiCol} TEXT");
         echo "CuaHang table DIACHI altered successfully!";

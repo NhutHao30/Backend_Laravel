@@ -5,8 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\SanPham;
-use App\Models\ChiTietHdNhap;
-use App\Models\ChiTietHdBan;
 use App\Services\UploadService;
 
 class ProductController extends Controller
@@ -45,16 +43,20 @@ class ProductController extends Controller
         if ($category) {
             $query->where('MALOAI', $category);
         }
-        
+
         // Supports sorting by name or price (sortBy and direction)
         if ($request->has('sortBy')) {
             $sortBy = $request->input('sortBy');
             $direction = $request->input('direction', 'asc');
-            
+
             // Map the correct column names in Laravel.
-            if (strtolower($sortBy) == 'tensp') $sortBy = 'TENSP';
-            if (strtolower($sortBy) == 'giaban') $sortBy = 'GIABAN';
-            
+            if (strtolower($sortBy) == 'tensp') {
+                $sortBy = 'TENSP';
+            }
+            if (strtolower($sortBy) == 'giaban') {
+                $sortBy = 'GIABAN';
+            }
+
             $query->orderBy($sortBy, $direction);
         } else {
             // Default sorting is latest.
@@ -64,6 +66,11 @@ class ProductController extends Controller
         // Lấy cửa hàng của nhân viên/quản lý đang đăng nhập
         $maCuaHang = null;
         $user = \Illuminate\Support\Facades\Auth::guard('api')->user();
+
+        // Admin/Nhân viên sẽ được xem cả sản phẩm đã ngừng bán (Soft Deleted)
+        if ($user && in_array($user->MAROLE, [0, 1, 2])) {
+            $query->withTrashed();
+        }
         if ($user && in_array($user->MAROLE, [0, 1, 2])) {
             $nhanVien = \App\Models\NhanVien::where('USERNAME', $user->USERNAME)->first();
             if ($nhanVien && $nhanVien->MACUAHANG) {
@@ -72,7 +79,7 @@ class ProductController extends Controller
         }
 
         // Caching: Tạo cache key dựa trên tất cả các tham số query và mã cửa hàng
-        $cacheKey = 'products_' . md5(serialize($request->all())) . '_store_' . $maCuaHang;
+        $cacheKey = 'products_v2_' . md5(serialize($request->all())) . '_store_' . $maCuaHang;
 
         $products = \Illuminate\Support\Facades\Cache::tags(['products'])->remember($cacheKey, 600, function () use ($query, $maCuaHang) {
             // Paginate 12 products per page.
@@ -81,6 +88,23 @@ class ProductController extends Controller
             // Calculate the actual inventory for each returned product.
             $paginated->getCollection()->transform(function ($product) use ($maCuaHang) {
                 $product->setAttribute('TONKHO_THUCTE', $this->calculateStock($product->MASP, $maCuaHang));
+
+                if (!$maCuaHang) {
+                    $chiTiet = \App\Models\TonKhoCuaHang::with('cuahang')
+                        ->whereHas('cuahang', function ($q) {
+                            $q->where('TRANGTHAI', 'Đang hoạt động');
+                        })
+                        ->where('MASP', $product->MASP)
+                        ->get()
+                        ->map(function ($tk) {
+                            return [
+                                'MACUAHANG' => $tk->MACUAHANG,
+                                'TENCUAHANG' => $tk->cuahang ? $tk->cuahang->TENCUAHANG : 'Chi nhánh ' . $tk->MACUAHANG,
+                                'SOLUONG_TON' => $tk->SOLUONG_TON
+                            ];
+                        })->toArray();
+                    $product->setAttribute('TONKHO_CHITIET', json_encode($chiTiet));
+                }
                 return $product;
             });
 
@@ -98,7 +122,9 @@ class ProductController extends Controller
     {
         // Add 'binhluans' if the comment/review table has a link.
         $product = SanPham::with(['loaisanpham'])->find($id);
-        if (!$product) return response()->json(['error' => 'Không tìm thấy sản phẩm'], 404);
+        if (!$product) {
+            return response()->json(['error' => 'Không tìm thấy sản phẩm'], 404);
+        }
 
         $maCuaHang = null;
         $user = \Illuminate\Support\Facades\Auth::guard('api')->user();
@@ -110,7 +136,23 @@ class ProductController extends Controller
         }
 
         $product->setAttribute('TONKHO_THUCTE', $this->calculateStock($product->MASP, $maCuaHang));
-        
+        if (!$maCuaHang) {
+            $chiTiet = \App\Models\TonKhoCuaHang::with('cuahang')
+                ->whereHas('cuahang', function ($q) {
+                    $q->where('TRANGTHAI', 'Đang hoạt động');
+                })
+                ->where('MASP', $product->MASP)
+                ->get()
+                ->map(function ($tk) {
+                    return [
+                        'MACUAHANG' => $tk->MACUAHANG,
+                        'TENCUAHANG' => $tk->cuahang ? $tk->cuahang->TENCUAHANG : 'Chi nhánh ' . $tk->MACUAHANG,
+                        'SOLUONG_TON' => $tk->SOLUONG_TON
+                    ];
+                })->toArray();
+            $product->setAttribute('TONKHO_CHITIET', json_encode($chiTiet));
+        }
+
         return response()->json($product);
     }
 
@@ -127,7 +169,9 @@ class ProductController extends Controller
             'SOLUONG' => 'nullable|numeric|min:0',
             'DVT' => 'required|string',
             'GHICHU' => 'nullable|string',
-            'HINHANH' => 'required|image|mimes:jpeg,png,jpg,webp|max:2048'
+            'HINHANH' => 'required|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'IS_NEW' => 'nullable|boolean',
+            'PHAN_TRAM_GIAM' => 'nullable|integer|min:0|max:100'
         ]);
 
         // Upload photos to MinIO via UploadService
@@ -141,7 +185,9 @@ class ProductController extends Controller
             'DVT' => $request->DVT,
             'GHICHU' => $request->GHICHU,
             'HINHANH' => $imageUrl,
-            'SOLUONG' => $request->input('SOLUONG', 0) // Get the quantity from the form, the default is 0.
+            'SOLUONG' => $request->input('SOLUONG', 0), // Get the quantity from the form, the default is 0.
+            'IS_NEW' => $request->boolean('IS_NEW', false),
+            'PHAN_TRAM_GIAM' => $request->input('PHAN_TRAM_GIAM', 0)
         ]);
 
         \Illuminate\Support\Facades\Cache::tags(['products'])->flush();
@@ -155,7 +201,9 @@ class ProductController extends Controller
     public function update(Request $request, $id)
     {
         $product = SanPham::find($id);
-        if (!$product) return response()->json(['error' => 'Không tìm thấy sản phẩm'], 404);
+        if (!$product) {
+            return response()->json(['error' => 'Không tìm thấy sản phẩm'], 404);
+        }
 
         $request->validate([
             'MALOAI' => 'required|exists:loaisanpham,MALOAI',
@@ -164,10 +212,17 @@ class ProductController extends Controller
             'SOLUONG' => 'nullable|numeric|min:0',
             'DVT' => 'required|string',
             'GHICHU' => 'nullable|string',
-            'HINHANH' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048'
+            'HINHANH' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'IS_NEW' => 'nullable|boolean',
+            'PHAN_TRAM_GIAM' => 'nullable|integer|min:0|max:100'
         ]);
 
         $dataUpdate = $request->except('HINHANH', 'SOLUONG');
+
+        // Handle boolean conversion explicitly for IS_NEW
+        if ($request->has('IS_NEW')) {
+            $dataUpdate['IS_NEW'] = $request->boolean('IS_NEW');
+        }
 
         // If you upload new photos
         if ($request->hasFile('HINHANH')) {
@@ -189,7 +244,7 @@ class ProductController extends Controller
                     $maCuaHang = $nhanVien->MACUAHANG;
                 }
             }
-            // Do bảng TonKhoCuaHang không có khóa chính đơn (composite key), 
+            // Do bảng TonKhoCuaHang không có khóa chính đơn (composite key),
             // nên không thể dùng phương thức update() của Eloquent Model, sẽ làm cập nhật toàn bộ bảng.
             // Phải dùng Query Builder:
             $exists = \Illuminate\Support\Facades\DB::table('tonkho_cuahang')
@@ -221,26 +276,38 @@ class ProductController extends Controller
     public function destroy($id)
     {
         $product = SanPham::find($id);
-        if (!$product) return response()->json(['error' => 'Không tìm thấy sản phẩm'], 404);
+        if (!$product) {
+            return response()->json(['error' => 'Không tìm thấy sản phẩm'], 404);
+        }
 
         try {
-            // Remove all foreign key constraints (Shopping Cart, Discount, Invoice) to clean up the system.
-            \App\Models\ChiTietGioHang::where('MASP', $id)->delete();
-            \App\Models\GiamGia::where('MASP', $id)->delete();
-            \App\Models\ChiTietHdBan::where('MASP', $id)->delete();
-            \App\Models\ChiTietHdNhap::where('MASP', $id)->delete();
-
-            // Delete photos on MinIO
-            $this->uploadService->deleteImage($product->HINHANH);
-            
-            // Use the DB facade to perform a permanent (force delete) deletion, bypassing SoftDeletes.
-            \Illuminate\Support\Facades\DB::table('sanpham')->where('MASP', $id)->delete();
+            // Không xóa bảng dữ liệu liên quan để giữ lịch sử, chỉ thực hiện vô hiệu hóa (Soft Delete)
+            $product->delete();
 
             \Illuminate\Support\Facades\Cache::tags(['products'])->flush();
 
-            return response()->json(['message' => 'Đã xóa vĩnh viễn sản phẩm và các dữ liệu liên quan']);
+            return response()->json(['message' => 'Đã vô hiệu hóa (Ngừng bán) sản phẩm']);
         } catch (\Exception $e) {
-            return response()->json(['message' => 'Lỗi khi xóa: ' . $e->getMessage()], 500);
+            return response()->json(['message' => 'Lỗi khi vô hiệu hóa: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * Admin: Khôi phục sản phẩm đã bị vô hiệu hóa
+     */
+    public function restore($id)
+    {
+        $product = SanPham::withTrashed()->find($id);
+        if (!$product) {
+            return response()->json(['error' => 'Không tìm thấy sản phẩm'], 404);
+        }
+
+        try {
+            $product->restore();
+            \Illuminate\Support\Facades\Cache::tags(['products'])->flush();
+            return response()->json(['message' => 'Đã kích hoạt lại sản phẩm']);
+        } catch (\Exception $e) {
+            return response()->json(['message' => 'Lỗi khi kích hoạt lại: ' . $e->getMessage()], 500);
         }
     }
 
@@ -254,7 +321,113 @@ class ProductController extends Controller
         // Đối với khách hàng mua online (không có $maCuaHang cụ thể),
         // Số lượng tồn kho lớn nhất hiển thị phải là số lượng lớn nhất ở MỘT chi nhánh bất kỳ.
         // Vì hệ thống hiện tại chỉ giao hàng từ 1 chi nhánh cho 1 đơn hàng (không chia nhỏ đơn).
-        $maxStock = \App\Models\TonKhoCuaHang::where('MASP', $masp)->max('SOLUONG_TON');
+        $maxStock = \App\Models\TonKhoCuaHang::whereHas('cuahang', function ($q) {
+            $q->where('TRANGTHAI', 'Đang hoạt động');
+        })->where('MASP', $masp)->max('SOLUONG_TON');
         return $maxStock ? $maxStock : 0;
+    }
+
+    /**
+     * Homepage: Top 8 sản phẩm được mua nhiều nhất (dựa trên tổng số lượng bán trong chi tiết hóa đơn)
+     */
+    public function getBestSellers()
+    {
+        $bestSellers = \Illuminate\Support\Facades\DB::table('chitiethdban')
+            ->select('chitiethdban.MASP', \Illuminate\Support\Facades\DB::raw('SUM(chitiethdban.SOLUONG) as TONG_BAN'))
+            ->join('sanpham', 'sanpham.MASP', '=', 'chitiethdban.MASP')
+            ->whereNull('sanpham.deleted_at')
+            ->groupBy('chitiethdban.MASP')
+            ->orderByDesc('TONG_BAN')
+            ->limit(8)
+            ->pluck('chitiethdban.MASP')
+            ->toArray();
+
+        if (empty($bestSellers)) {
+            // Nếu chưa có đơn hàng nào, trả về 8 sản phẩm mới nhất làm mặc định
+            $products = SanPham::with('loaisanpham')->orderByDesc('created_at')->limit(8)->get();
+        } else {
+            $products = SanPham::with('loaisanpham')
+                ->whereIn('MASP', $bestSellers)
+                ->get()
+                ->sortBy(function ($product) use ($bestSellers) {
+                    return array_search($product->MASP, $bestSellers);
+                })->values();
+        }
+
+        // Thêm thông tin tồn kho cho từng sản phẩm
+        $products->each(function ($product) {
+            $product->setAttribute('TONKHO_THUCTE', $this->calculateStock($product->MASP));
+            $chiTiet = \App\Models\TonKhoCuaHang::with('cuahang')
+                ->whereHas('cuahang', function ($q) {
+                    $q->where('TRANGTHAI', 'Đang hoạt động');
+                })
+                ->where('MASP', $product->MASP)
+                ->get()
+                ->map(function ($tk) {
+                    return [
+                        'MACUAHANG' => $tk->MACUAHANG,
+                        'TENCUAHANG' => $tk->cuahang ? $tk->cuahang->TENCUAHANG : 'Chi nhánh ' . $tk->MACUAHANG,
+                        'SOLUONG_TON' => $tk->SOLUONG_TON
+                    ];
+                })->toArray();
+            $product->setAttribute('TONKHO_CHITIET', json_encode($chiTiet));
+        });
+
+        return response()->json($products);
+    }
+
+    /**
+     * Homepage: Lấy sản phẩm theo nhóm cho trang chủ
+     * - discounted: Sản phẩm có giảm giá (PHAN_TRAM_GIAM > 0)
+     * - newest: Sản phẩm có tag mới (IS_NEW = true)
+     * - expensive: Top 8 sản phẩm có giá cao nhất
+     */
+    public function getHomepageProducts()
+    {
+        // Sản phẩm đang giảm giá
+        $discounted = SanPham::with('loaisanpham')
+            ->where('PHAN_TRAM_GIAM', '>', 0)
+            ->orderByDesc('PHAN_TRAM_GIAM')
+            ->limit(8)
+            ->get();
+
+        // Sản phẩm mới (tag IS_NEW)
+        $newest = SanPham::with('loaisanpham')
+            ->where('IS_NEW', true)
+            ->orderByDesc('created_at')
+            ->limit(8)
+            ->get();
+
+        // Top 8 sản phẩm giá cao nhất
+        $expensive = SanPham::with('loaisanpham')
+            ->orderByDesc('GIABAN')
+            ->limit(8)
+            ->get();
+
+        // Thêm tồn kho cho tất cả sản phẩm
+        $allProducts = collect()->merge($discounted)->merge($newest)->merge($expensive)->unique('MASP');
+        $allProducts->each(function ($product) {
+            $product->setAttribute('TONKHO_THUCTE', $this->calculateStock($product->MASP));
+            $chiTiet = \App\Models\TonKhoCuaHang::with('cuahang')
+                ->whereHas('cuahang', function ($q) {
+                    $q->where('TRANGTHAI', 'Đang hoạt động');
+                })
+                ->where('MASP', $product->MASP)
+                ->get()
+                ->map(function ($tk) {
+                    return [
+                        'MACUAHANG' => $tk->MACUAHANG,
+                        'TENCUAHANG' => $tk->cuahang ? $tk->cuahang->TENCUAHANG : 'Chi nhánh ' . $tk->MACUAHANG,
+                        'SOLUONG_TON' => $tk->SOLUONG_TON
+                    ];
+                })->toArray();
+            $product->setAttribute('TONKHO_CHITIET', json_encode($chiTiet));
+        });
+
+        return response()->json([
+            'discounted' => $discounted->values(),
+            'newest' => $newest->values(),
+            'expensive' => $expensive->values()
+        ]);
     }
 }

@@ -70,7 +70,7 @@ class OrderController extends Controller
                     'SOLUONG' => $item['quantity'],
                     'DONGIA' => $item['price'],
                 ]);
-                
+
                 // Trừ tồn kho tại cửa hàng hiện tại
                 $tonKho = \App\Models\TonKhoCuaHang::where('MACUAHANG', $maCuaHang)
                             ->where('MASP', $item['id'])->first();
@@ -88,7 +88,7 @@ class OrderController extends Controller
                     $sp->save();
                 }
             }
-            
+
             // Tích điểm cho khách hàng (Nếu không phải Khách vãng lai)
             if ($makh !== 'KH000000') {
                 $khachHang = \App\Models\KhachHang::find($makh);
@@ -100,7 +100,7 @@ class OrderController extends Controller
             }
 
             \Illuminate\Support\Facades\DB::commit();
-            
+
             // Xóa cache vì tồn kho đã thay đổi
             \Illuminate\Support\Facades\Cache::tags(['products'])->flush();
 
@@ -122,7 +122,7 @@ class OrderController extends Controller
 
         if ($request->has('search') && !empty($request->search)) {
             $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $query->where(function ($q) use ($search) {
                 $q->where('MAHD', 'like', "%{$search}%")
                   ->orWhere('MAKH', 'like', "%{$search}%");
             });
@@ -174,7 +174,9 @@ class OrderController extends Controller
     public function show($id)
     {
         $invoice = \App\Models\HdBan::find($id);
-        if (!$invoice) return response()->json(['message' => 'Not found'], 404);
+        if (!$invoice) {
+            return response()->json(['message' => 'Not found'], 404);
+        }
         return response()->json($invoice);
     }
 
@@ -196,8 +198,10 @@ class OrderController extends Controller
     public function updateStatus(Request $request, $id)
     {
         $invoice = \App\Models\HdBan::find($id);
-        if (!$invoice) return response()->json(['message' => 'Not found'], 404);
-        
+        if (!$invoice) {
+            return response()->json(['message' => 'Not found'], 404);
+        }
+
         // Không cho phép cập nhật nếu đơn hàng đã hoàn thành hoặc đã hủy
         if (in_array($invoice->TRANGTHAITHANHTOAN, ['Đã hoàn thành', 'Đã hủy'])) {
             return response()->json(['message' => 'Không thể thay đổi trạng thái của đơn hàng Đã hoàn thành hoặc Đã hủy'], 400);
@@ -205,10 +209,10 @@ class OrderController extends Controller
 
         if ($request->has('trangThai')) {
             $newStatus = $request->trangThai;
-            
+
             // Nếu trạng thái là Đã duyệt/Đang giao và chưa có mã vận đơn GHN, thì đẩy sang GHN
             if (in_array($newStatus, ['Đã duyệt', 'Đang giao', 'Đã xác nhận']) && empty($invoice->MAVANDON)) {
-                
+
                 // Parse ward_code and district_id from GHICHU
                 $wardCode = null;
                 $districtId = null;
@@ -228,7 +232,7 @@ class OrderController extends Controller
 
             // Logic Hủy đơn hàng và hoàn kho
             if ($newStatus === 'Đã hủy' && $invoice->TRANGTHAITHANHTOAN !== 'Đã hủy') {
-                
+
                 // Nếu đơn hàng đã đẩy sang GHN, phải Hủy trên GHN
                 if (!empty($invoice->MAVANDON)) {
                     $shopId = env('GHN_SHOP_ID');
@@ -268,7 +272,7 @@ class OrderController extends Controller
                         $sp->save();
                     }
                 }
-                
+
                 // Xóa cache vì tồn kho đã thay đổi
                 \Illuminate\Support\Facades\Cache::tags(['products'])->flush();
 
@@ -298,10 +302,11 @@ class OrderController extends Controller
             return response()->json(['content' => []]);
         }
 
-        $orders = \App\Models\HdBan::where('MAKH', $khachHang->MAKH)
+        $orders = \App\Models\HdBan::with('cuahang')
+            ->where('MAKH', $khachHang->MAKH)
             ->orderBy('NGAYLAP', 'desc')
             ->get();
-            
+
         // Map data để Frontend dễ dùng (giống cấu trúc cũ)
         $mapped = $orders->map(function ($order) {
             return [
@@ -311,7 +316,8 @@ class OrderController extends Controller
                 'hinhThucThanhToan' => $order->PHUONGTHUCTHANHTOAN,
                 'trangThai' => $order->TRANGTHAITHANHTOAN,
                 'diaChiGiao' => $order->GHICHU,
-                'maVanDon' => $order->MAVANDON
+                'maVanDon' => $order->MAVANDON,
+                'tenCuaHang' => $order->cuahang ? $order->cuahang->TENCUAHANG : 'Dola Bakery'
             ];
         });
 
@@ -338,7 +344,7 @@ class OrderController extends Controller
         }
 
         $details = \App\Models\ChiTietHdBan::with('sanpham')->where('MAHD', $id)->get();
-        
+
         $mapped = $details->map(function ($detail) {
             return [
                 'maHD' => $detail->MAHD,
@@ -352,5 +358,104 @@ class OrderController extends Controller
         });
 
         return response()->json($mapped);
+    }
+
+    public function applyVoucher(Request $request)
+    {
+        $request->validate([
+            'voucher_code' => 'required|string',
+            'subtotal' => 'required|numeric|min:0'
+        ]);
+
+        $code = $request->voucher_code;
+        $subtotal = $request->subtotal;
+
+        $user = \Illuminate\Support\Facades\Auth::guard('api')->user();
+        $khachHang = \App\Models\KhachHang::where('USERNAME', $user->USERNAME)->first();
+
+        if (!$khachHang) {
+            return response()->json(['error' => 'Bạn phải là khách hàng để dùng voucher'], 400);
+        }
+
+        $voucher = \App\Models\KhuyenMai::where('MA_VOUCHER', $code)->first();
+
+        if (!$voucher) {
+            return response()->json(['error' => 'Mã giảm giá không tồn tại'], 404);
+        }
+
+        if (!$voucher->is_valid) {
+            return response()->json(['error' => 'Mã giảm giá đã hết hạn, bị vô hiệu hóa hoặc hết lượt sử dụng'], 400);
+        }
+
+        if ($subtotal < $voucher->DON_TOI_THIEU) {
+            return response()->json(['error' => 'Đơn hàng chưa đạt giá trị tối thiểu để dùng mã này (' . number_format($voucher->DON_TOI_THIEU) . 'đ)'], 400);
+        }
+
+        // Check if user already used this voucher
+        $alreadyUsed = \App\Models\KhuyenMaiKhachHang::where('MA_VOUCHER', $code)
+            ->where('MAKH', $khachHang->MAKH)
+            ->exists();
+
+        if ($alreadyUsed) {
+            return response()->json(['error' => 'Bạn đã sử dụng mã giảm giá này rồi'], 400);
+        }
+
+        // Calculate discount
+        $discountAmount = 0;
+        if ($voucher->LOAI_GIAM === 'PHAN_TRAM') {
+            $discountAmount = $subtotal * ($voucher->GIA_TRI / 100);
+            if ($voucher->GIAM_TOI_DA && $discountAmount > $voucher->GIAM_TOI_DA) {
+                $discountAmount = $voucher->GIAM_TOI_DA;
+            }
+        } else {
+            $discountAmount = $voucher->GIA_TRI;
+        }
+
+        // Ensure discount doesn't exceed subtotal
+        if ($discountAmount > $subtotal) {
+            $discountAmount = $subtotal;
+        }
+
+        return response()->json([
+            'message' => 'Áp dụng mã giảm giá thành công',
+            'voucher_code' => $voucher->MA_VOUCHER,
+            'discount_amount' => $discountAmount,
+            'voucher_name' => $voucher->TEN_VOUCHER
+        ]);
+    }
+
+    public function customerCancelOrder($mahd)
+    {
+        $user = auth('api')->user();
+        if (!$user || $user->MAROLE != 3) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        $khachHang = \App\Models\KhachHang::where('USERNAME', $user->USERNAME)->first();
+        if (!$khachHang) {
+            return response()->json(['error' => 'Không tìm thấy thông tin khách hàng'], 404);
+        }
+
+        $order = \App\Models\HdBan::where('MAHD', $mahd)->where('MAKH', $khachHang->MAKH)->first();
+        if (!$order) {
+            return response()->json(['error' => 'Không tìm thấy đơn hàng'], 404);
+        }
+
+        // Only allow cancel if order is in processing state
+        if (!in_array($order->TRANGTHAITHANHTOAN, ['Chờ xử lý', 'Đang xử lý (Chờ xác nhận CK)'])) {
+            return response()->json(['error' => 'Chỉ có thể hủy đơn hàng đang chờ xử lý'], 400);
+        }
+
+        $order->TRANGTHAITHANHTOAN = 'Đã hủy';
+        $order->save();
+
+        if ($order->MAVANDON) {
+            \App\Jobs\CancelOrderOnGhnJob::dispatch($order->MAVANDON);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Hủy đơn hàng thành công'
+        ]);
     }
 }

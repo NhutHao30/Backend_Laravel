@@ -21,10 +21,10 @@ class CccdOcrController extends Controller
             $fullPath = Storage::disk('local')->path($path);
 
             $ocr = new TesseractOCR($fullPath);
-            
+
             // Tìm Tesseract trên Windows
             $tesseractPath = null;
-            
+
             // 1. Thử dùng lệnh where của Windows
             $whereOutput = [];
             exec('where tesseract 2>NUL', $whereOutput);
@@ -40,7 +40,7 @@ class CccdOcrController extends Controller
                     getenv('LOCALAPPDATA') . '\\Programs\\Tesseract-OCR\\tesseract.exe',
                     'D:\\Program Files\\Tesseract-OCR\\tesseract.exe'
                 ];
-                
+
                 foreach ($commonPaths as $p) {
                     if (file_exists($p)) {
                         $tesseractPath = $p;
@@ -107,7 +107,7 @@ class CccdOcrController extends Controller
 
         foreach ($lines as $index => $line) {
             $line = trim($line);
-            
+
             // Xóa các nhãn tiếng Anh thừa thường xuất hiện cùng dòng
             $line = preg_replace('/\/?\s*Full name/iu', '', $line);
             $line = preg_replace('/\/?\s*Place of residence/iu', '', $line);
@@ -117,7 +117,9 @@ class CccdOcrController extends Controller
             $line = preg_replace('/\/?\s*Nationality/iu', '', $line);
             $line = trim($line, "/: \t\n\r\0\x0B");
 
-            if (empty($line)) continue;
+            if (empty($line)) {
+                continue;
+            }
 
             // Xử lý Họ Tên bị rớt dòng
             if ($expectingName && mb_strtoupper($line) === $line && strlen($line) > 5) {
@@ -138,9 +140,9 @@ class CccdOcrController extends Controller
                 }
                 $expectingAddress = false;
                 continue;
-            } 
+            }
             // Dò dòng toàn chữ IN HOA (đề phòng OCR không đọc được nhãn "Họ và tên")
-            else if (!$data['hoTen'] && mb_strtoupper($line) === $line && strlen($line) > 5 && !preg_match('/\d/', $line)) {
+            elseif (!$data['hoTen'] && mb_strtoupper($line) === $line && strlen($line) > 5 && !preg_match('/\d/', $line)) {
                 $excludeWords = ['CỘNG HÒA', 'ĐỘC LẬP', 'CĂN CƯỚC', 'SOCIALIST', 'INDEPENDENCE', 'CITIZEN', 'IDENTITY', 'VIỆT NAM', 'NAM', 'NỮ'];
                 $isSystemWord = false;
                 foreach ($excludeWords as $word) {

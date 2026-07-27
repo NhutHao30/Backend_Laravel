@@ -79,7 +79,7 @@ class GhnController extends Controller
 
         // Tìm đơn hàng tương ứng với MAVANDON
         $invoice = \App\Models\HdBan::where('MAVANDON', $orderCode)->first();
-        
+
         if ($invoice) {
             // Ánh xạ trạng thái GHN sang hệ thống
             if ($status === 'delivered') {
@@ -89,7 +89,7 @@ class GhnController extends Controller
                 if ($invoice->TRANGTHAITHANHTOAN !== 'Đã hủy') {
                     $invoice->TRANGTHAITHANHTOAN = 'Đã hủy';
                     $invoice->save();
-                    
+
                     // Hoàn lại số lượng tồn kho tự động
                     $items = \App\Models\ChiTietHdBan::where('MAHD', $invoice->MAHD)->get();
                     foreach ($items as $item) {
@@ -99,7 +99,7 @@ class GhnController extends Controller
                             $sp->save();
                         }
                     }
-                    
+
                     // Xóa cache vì tồn kho đã thay đổi
                     \Illuminate\Support\Facades\Cache::tags(['products'])->flush();
                 }
@@ -107,7 +107,7 @@ class GhnController extends Controller
                 $invoice->TRANGTHAITHANHTOAN = 'Đang giao';
                 $invoice->save();
             }
-            
+
             return response()->json(['message' => 'Xử lý webhook GHN thành công']);
         }
 

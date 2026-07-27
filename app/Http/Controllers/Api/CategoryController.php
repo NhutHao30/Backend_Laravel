@@ -40,7 +40,9 @@ class CategoryController extends Controller
     public function update(Request $request, $id)
     {
         $category = LoaiSanPham::find($id);
-        if (!$category) return response()->json(['error' => 'Không tìm thấy danh mục'], 404);
+        if (!$category) {
+            return response()->json(['error' => 'Không tìm thấy danh mục'], 404);
+        }
 
         $request->validate([
             'TENLOAI' => 'required|string|unique:loaisanpham,TENLOAI,' . $id . ',MALOAI',
@@ -59,7 +61,9 @@ class CategoryController extends Controller
     public function destroy($id)
     {
         $category = LoaiSanPham::find($id);
-        if (!$category) return response()->json(['error' => 'Không tìm thấy danh mục'], 404);
+        if (!$category) {
+            return response()->json(['error' => 'Không tìm thấy danh mục'], 404);
+        }
 
         // Check if any products belong to this category (If so, do not delete them).
         if ($category->sanphams()->count() > 0) {

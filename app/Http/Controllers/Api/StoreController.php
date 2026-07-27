@@ -12,6 +12,14 @@ use Illuminate\Support\Facades\DB;
 
 class StoreController extends Controller
 {
+    /**
+     * Get all active stores for public frontend
+     */
+    public function publicIndex()
+    {
+        $stores = CuaHang::where('TRANGTHAI', 'Đang hoạt động')->select('MACUAHANG', 'TENCUAHANG', 'DIACHI', 'SDT')->get();
+        return response()->json($stores);
+    }
     public function index()
     {
         $stores = CuaHang::all();
@@ -67,14 +75,14 @@ class StoreController extends Controller
                                 ->whereIn('TRANGTHAITHANHTOAN', ['Đã hoàn thành', 'Đã duyệt', 'Đang giao'])
                                 ->where('NGAYLAP', '>=', $startDate)
                                 ->select(
-                                    DB::raw('DATE(NGAYLAP) as date'), 
+                                    DB::raw('DATE(NGAYLAP) as date'),
                                     DB::raw('SUM(TONGTIEN) as total'),
                                     DB::raw('COUNT(MAHD) as count')
                                 )
                                 ->groupBy('date')
                                 ->get()
                                 ->keyBy('date');
-            
+
             $revenueChart = [];
             $invoiceChart = [];
             for ($i = 29; $i >= 0; $i--) {
@@ -105,6 +113,7 @@ class StoreController extends Controller
                 'inventory' => $inventory,
                 'revenueChart' => $revenueChart,
                 'invoiceChart' => $invoiceChart,
+                'GHN_SHOP_ID' => $store->GHN_SHOP_ID,
             ];
         }
 
@@ -134,6 +143,9 @@ class StoreController extends Controller
             'TENCUAHANG' => 'required|string',
             'DIACHI' => 'required|string',
             'SDT' => 'required|string',
+            'GHN_SHOP_ID' => 'nullable|string|unique:cuahang,GHN_SHOP_ID',
+        ], [
+            'GHN_SHOP_ID.unique' => 'Mã GHN Shop ID này đã được cấu hình cho một chi nhánh khác.'
         ]);
 
         DB::beginTransaction();
@@ -142,6 +154,7 @@ class StoreController extends Controller
                 'TENCUAHANG' => $request->TENCUAHANG,
                 'DIACHI' => $request->DIACHI,
                 'SDT' => $request->SDT,
+                'GHN_SHOP_ID' => $request->GHN_SHOP_ID,
                 'TRANGTHAI' => 'Đang hoạt động'
             ]);
 
@@ -160,5 +173,27 @@ class StoreController extends Controller
             DB::rollBack();
             return response()->json(['error' => 'Lỗi tạo chi nhánh: ' . $e->getMessage()], 500);
         }
+    }
+
+    public function update(Request $request, $id)
+    {
+        $request->validate([
+            'GHN_SHOP_ID' => 'nullable|string|unique:cuahang,GHN_SHOP_ID,' . $id . ',MACUAHANG'
+        ], [
+            'GHN_SHOP_ID.unique' => 'Mã GHN Shop ID này đã được cấu hình cho một chi nhánh khác.'
+        ]);
+
+        $store = CuaHang::find($id);
+        if (!$store) {
+            return response()->json(['error' => 'Không tìm thấy chi nhánh'], 404);
+        }
+
+        if ($request->has('GHN_SHOP_ID')) {
+            $store->GHN_SHOP_ID = $request->GHN_SHOP_ID;
+        }
+
+        $store->save();
+
+        return response()->json(['message' => 'Cập nhật chi nhánh thành công', 'store' => $store]);
     }
 }

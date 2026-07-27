@@ -39,7 +39,9 @@ class CskhController extends Controller
     public function checkProductStock(Request $request)
     {
         $masp = $request->query('masp');
-        if (!$masp) return response()->json([]);
+        if (!$masp) {
+            return response()->json([]);
+        }
 
         $stockInfo = DB::table('tonkho_cuahang')
             ->join('cuahang', 'tonkho_cuahang.MACUAHANG', '=', 'cuahang.MACUAHANG')
@@ -58,7 +60,7 @@ class CskhController extends Controller
     public function findNearbyStores(Request $request)
     {
         $addressKeyword = $request->query('keyword'); // Ví dụ: 'Tân Phú' hoặc 'Hồ Chí Minh'
-        
+
         $query = CuaHang::query();
         if ($addressKeyword) {
             $query->where('DIACHI', 'LIKE', '%' . $addressKeyword . '%');
@@ -80,14 +82,16 @@ class CskhController extends Controller
         ]);
 
         $khachHang = KhachHang::with(['taikhoan'])->where('MAKH', $makh)->first();
-        if (!$khachHang) return response()->json(['error' => 'Khách hàng không tồn tại'], 404);
+        if (!$khachHang) {
+            return response()->json(['error' => 'Khách hàng không tồn tại'], 404);
+        }
 
         DB::beginTransaction();
         try {
             $tongTien = 0;
             $mahd = 'HD' . substr(time(), -8);
             $chiTietData = [];
-            
+
             // Xử lý từng sản phẩm
             foreach ($request->items as $itemReq) {
                 $sp = Sanpham::find($itemReq['MASP']);

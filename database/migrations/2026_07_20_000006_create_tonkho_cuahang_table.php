@@ -19,7 +19,7 @@ class CreateTonkhoCuahangTable extends Migration
             });
         }
 
-        // Chuyển toàn bộ số lượng tồn kho hiện tại của bảng sanpham 
+        // Chuyển toàn bộ số lượng tồn kho hiện tại của bảng sanpham
         // vào cửa hàng trung tâm (MACUAHANG = 1)
         $sanphams = DB::table('sanpham')->get();
         foreach ($sanphams as $sp) {

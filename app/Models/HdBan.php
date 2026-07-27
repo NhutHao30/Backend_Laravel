@@ -23,6 +23,8 @@ class HdBan extends Model
         'TRANGTHAITHANHTOAN',
         'MAGIAODICH_MOMO',
         'MACUAHANG',
+        'MA_VOUCHER',
+        'SOTIEN_GIAM_VOUCHER',
     ];
 
     public function khachhang()

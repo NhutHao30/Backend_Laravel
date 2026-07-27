@@ -13,7 +13,10 @@ use App\Models\ChiTietHdBan;
 
 class PushOrderToGhnJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable;
+    use InteractsWithQueue;
+    use Queueable;
+    use SerializesModels;
 
     protected $invoiceId;
     protected $wardCode;
@@ -43,7 +46,7 @@ class PushOrderToGhnJob implements ShouldQueue
 
         $items = ChiTietHdBan::with('sanpham')->where('MAHD', $this->invoiceId)->get();
         $khachHang = $invoice->khachhang;
-        
+
         $phone = $khachHang->SDT ?? '0901234567';
         if (!preg_match('/^(0[3|5|7|8|9])+([0-9]{8})$/', $phone)) {
             $phone = '0901234567';
@@ -67,23 +70,23 @@ class PushOrderToGhnJob implements ShouldQueue
             'Token' => env('GHN_API_TOKEN'),
             'ShopId' => (int)$shopId
         ])->post('https://online-gateway.ghn.vn/shiip/public-api/v2/shipping-order/create', [
-            'payment_type_id' => $paymentTypeId, 
+            'payment_type_id' => $paymentTypeId,
             'note' => $this->addressDisplay,
             'required_note' => 'CHOXEMHANGKHONGTHU',
             'return_phone' => '0353144481',
-            'return_address' => 'Dola Bakery', 
+            'return_address' => 'Dola Bakery',
             'to_name' => $khachHang ? $khachHang->HOTEN : 'Khách vãng lai',
             'to_phone' => $phone,
             'to_address' => $this->addressDisplay,
             'to_ward_code' => $this->wardCode,
             'to_district_id' => $this->districtId,
-            'cod_amount' => $codAmount, 
+            'cod_amount' => $codAmount,
             'weight' => 1000,
             'length' => 20,
             'width' => 20,
             'height' => 10,
             'service_type_id' => 2,
-            'items' => $items->map(function($item) {
+            'items' => $items->map(function ($item) {
                 return [
                     'name' => 'Bánh ngọt Dola Bakery',
                     'quantity' => (int) $item->SOLUONG,
