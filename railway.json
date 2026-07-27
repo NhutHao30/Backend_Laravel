@@ -1,0 +1,14 @@
+{
+  "$schema": "https://railway.app",
+  "build": {
+    "builder": "NIXPACKS",
+    "nixpacksPlan": {
+      "phases": {
+        "setup": {
+          "aptPkgs": ["..."],
+          "nixPkgs": ["php84", "php84Packages.composer"]
+        }
+      }
+    }
+  }
+}
